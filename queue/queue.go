@@ -183,7 +183,7 @@ const (
 	ReasonTimeout    = "timeout"
 	ReasonConflict   = "conflict" // an apply refused: files changed in the person's folder
 	ReasonExit       = "exit"     // a command (an exec job) exited with a code other than 0
-	ReasonRevoked    = "revoked"  // a key above it was revoked before it was taken (live.go)
+	ReasonRevoked    = "revoked"  // a key it carries ended before it was taken (live.go)
 )
 
 // DefaultTeam is the one team every job and runner belongs to for now. The id
@@ -476,6 +476,12 @@ type Spec struct {
 	// runs the turn's harness in the agent's own home on the runner
 	// (run.Request.AgentHome); empty or "person" runs it as before.
 	AgentHome string `json:"agent_home,omitempty"`
+	// AgentKey is the id of the key the turn acts with: its agent's
+	// (agents.go). With Links.KeyID, the first key of its tree, it is one of
+	// the two keys a turn's job carries. Filled by the one write that makes
+	// the job (createAt), never by a caller, and not part of the request's
+	// hash. Never a value: an agent's key has none.
+	AgentKey string `json:"agent_key,omitempty"`
 	// ApplyFrom and ApplyTo, for an apply job: the changesets
 	// (workspace.Changeset) it goes from and to, by their blobs in the
 	// control plane's store. ApplyFrom empty is the session's base: no turn
@@ -648,7 +654,7 @@ func (spec Spec) asked() Spec {
 	if a.AgentID != "" {
 		a.Harness = string(a.AgentID)
 	}
-	a.AgentID, a.Access, a.KeyEnv, a.AgentModel, a.AgentMode, a.AgentHome, a.Wall = "", "", "", "", "", "", ""
+	a.AgentID, a.Access, a.KeyEnv, a.AgentModel, a.AgentMode, a.AgentHome, a.Wall, a.AgentKey = "", "", "", "", "", "", "", ""
 	a.Made, a.RecordSeq = false, 0
 	// Workspace is derived from the session by the control plane, so it is not
 	// part of what the caller asked: a retry matches whatever the workspace is.
@@ -710,10 +716,9 @@ type Links struct {
 	KeyID   string `json:"key_id,omitempty"`
 	KeyName string `json:"key_name,omitempty"`
 	// MadeBy: for a turn an on delivered, the on's maker: the turn that
-	// registered it, or the API key (Maker.Ref). It is that turn's link up
-	// in its maker chain (live.go), so a delivery from a revoked tree is
-	// refused like any other work of it. Not part of the request's identity
-	// (hashLinks).
+	// registered it, or the API key (Maker.Ref). That key, or the key of that
+	// turn's agent, must be live for the delivery to be made (live.go). Not
+	// part of the request's identity (hashLinks).
 	MadeBy string `json:"made_by,omitempty"`
 	// Message: the id of the message this turn job carries, made by control
 	// when the job is made (createAt), never by a caller: every turn job has
@@ -1329,6 +1334,10 @@ func openOn(driver, path string, now func() time.Time, owner ids.OwnerID) (*Queu
 	// One connection: every transaction is serialised, so a claim and its
 	// capacity check can never interleave with another.
 	db.SetMaxOpenConns(1)
+	if err := shape(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	// Migration (his call, 2026-11-21): the per-session copy table became a
 	// per-workspace copies table, keyed by workspace id. Rename an existing
 	// sessions table so its rows and their runner affinity survive; a fresh db
@@ -1343,7 +1352,7 @@ func openOn(driver, path string, now func() time.Time, owner ids.OwnerID) (*Queu
 			return nil, fmt.Errorf("queue: migrate sessions to copies: %w", err)
 		}
 	}
-	if _, err := db.Exec(schema + loginsSchema + notesSchema + checkpointAsksSchema + updateAsksSchema + keysSchema); err != nil {
+	if _, err := db.Exec(schema + loginsSchema + notesSchema + checkpointAsksSchema + updateAsksSchema + KeysSchema + AgentsSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("queue: create tables: %w", err)
 	}
@@ -1384,6 +1393,13 @@ func openOn(driver, path string, now func() time.Time, owner ids.OwnerID) (*Queu
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("queue: open: %w", err)
+	}
+	// A built-in harness this build adds gets its agent and key, once there is
+	// a root to make them (agents.go).
+	if err := newBuiltIns(db, now()); err != nil {
+		db.Close()
+		rd.Close()
+		return nil, err
 	}
 	rd.SetMaxOpenConns(4)
 	// Each reader stays open between reads, with the statements prepared on
@@ -2040,9 +2056,22 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, budget 
 			session = NewID("") // the new session its first turn opens
 		}
 		tree := treeOf(kind, links, session)
-		// New work is made only under a live chain (live.go): a result of
-		// a revoked tree, delivered back, starts nothing.
-		if err := live(tx, team, linkParents(links)); err != nil {
+		// New work is made only with live keys (live.go): the asker's, and
+		// the key its own agent acts with, which the job carries. A command
+		// acts with the key of the turn that handed it over.
+		asker, err := askerKey(tx, team, links)
+		if err != nil {
+			return err
+		}
+		switch kind {
+		case KindTurn:
+			if spec.AgentKey, err = keyOfAgent(tx, spec); err != nil {
+				return err
+			}
+		case KindExec:
+			spec.AgentKey = asker
+		}
+		if err := live(tx, team, append(linkKeys(links), asker, spec.AgentKey)); err != nil {
 			return err
 		}
 		if err := q.checkBudget(tx, team, tree, links, budget); err != nil {
@@ -2051,6 +2080,9 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, budget 
 		// The key is carried down the tree (keyof.go): after the hash, so
 		// it never changes what a retry of the request matches.
 		if links.KeyID, links.KeyName, err = keyOf(tx, team, links); err != nil {
+			return err
+		}
+		if err := live(tx, team, []string{links.KeyID}); err != nil {
 			return err
 		}
 		var open int
@@ -2669,11 +2701,10 @@ func (q *Queue) Take(runnerID string, lease time.Duration, lane Lane) (job Job, 
 		// machine, the session's runner, every label it asks for, and its
 		// harness. A runner stored as a connector of a build before 0.5
 		// takes nothing.
-		// A job is used when it is taken: one whose maker chain reaches a
-		// revoked key (live.go) ends here, cancelled with reason revoked,
-		// and the take picks the next. A queued apply, update, close or
-		// discard a revoked key asked for, and a message a revoke could not
-		// withdraw that is released later, never run.
+		// A job's keys are used when it is taken: one whose first key or
+		// agent's key has ended (live.go) ends here, cancelled with reason
+		// revoked, and the take picks the next. A queued apply, update, close
+		// or discard a revoked key asked for never runs either.
 		var id string
 		for {
 			err = q.takeRow(tx, kinds, takeArgs(runnerID, team, now)...).Scan(&id)
@@ -2776,41 +2807,19 @@ func takeArgs(runnerID, team string, now time.Time) []any {
 	return []any{runnerID, team, nanos(now.Add(-RunnerFresh)), nanos(now.Add(-RunnerFresh)), nanos(now)}
 }
 
-// jobLive says whether job id of team is live: every link of its maker
-// chain (linkParents) is live (live.go). A job no row holds is not.
-func jobLive(tx *sql.Tx, team, id string) (bool, error) {
-	var raw sql.NullString
-	err := tx.QueryRow(`SELECT links FROM jobs WHERE id = ? AND team = ?`, id, team).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("queue: read job: %w", err)
-	}
-	var l Links
-	if raw.Valid && raw.String != "" {
-		if err := json.Unmarshal([]byte(raw.String), &l); err != nil {
-			return false, fmt.Errorf("queue: read job links: %w", err)
-		}
-	}
-	switch err := live(tx, team, linkParents(l)); {
-	case errors.Is(err, ErrTreeRevoked):
-		return false, nil
-	case err != nil:
-		return false, err
-	}
-	return true, nil
-}
-
-// revokedJob ends queued job id as cancelled, reason revoked, when its maker
-// chain reaches a revoked key (jobLive), and says so.
+// revokedJob ends queued job id as cancelled, reason revoked, when a key it
+// carries has ended (jobLive), and says so. Its result names the key.
 func revokedJob(tx *sql.Tx, team, id string, now time.Time) (bool, error) {
-	ok, err := jobLive(tx, team, id)
-	if err != nil || ok {
+	err := jobLive(tx, team, id)
+	if err == nil {
+		return false, nil
+	}
+	if !errors.Is(err, ErrTreeRevoked) {
 		return false, err
 	}
-	if _, err := tx.Exec(`UPDATE jobs SET state = ?, cancel = 1, reason = ?, updated = ?, ended = ? WHERE id = ?`,
-		Cancelled, ReasonRevoked, nanos(now), nanos(now), id); err != nil {
+	res, _ := json.Marshal(Result{Refused: endedWhy(err), Status: 403})
+	if _, err := tx.Exec(`UPDATE jobs SET state = ?, cancel = 1, reason = ?, result = ?, updated = ?, ended = ? WHERE id = ?`,
+		Cancelled, ReasonRevoked, string(res), nanos(now), nanos(now), id); err != nil {
 		return false, fmt.Errorf("queue: write job: %w", err)
 	}
 	// It ended with no finish: an apply, discard, update or close has its
@@ -3888,8 +3897,7 @@ func (q *Queue) CancelBy(team, id, by string) (Job, error) {
 // or running one is marked for its runner to stop, an ended one is left as
 // it is. A queued message whose note a working turn claimed is ErrClaimed:
 // it may be with that turn's model already, and that turn's end settles it
-// (notes.go). Revoking a key's tree stops its jobs with it, in the revoke's
-// own transaction (RevokeKeyTree).
+// (notes.go).
 func cancelTx(tx *sql.Tx, team, id string, now int64) error {
 	var state string
 	err := tx.QueryRow(`SELECT state FROM jobs WHERE id = ? AND team = ?`, id, team).Scan(&state)

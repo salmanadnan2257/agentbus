@@ -492,8 +492,8 @@ func (a *API) integrationActorOf(c *caller) (integrationActor, error) {
 	return integrationActor{rules: gateway.Rules{Allow: p.Allow, Ask: p.Ask, Forbid: p.Forbid}}, nil
 }
 
-// keyMadeByAgent says a turn made key id, or a key a turn made, at any
-// depth (queue.Key.MadeBy). A link the keys no longer list was revoked:
+// keyMadeByAgent says an agent's turn made key id, or a key above it: an
+// agent's own key is up its chain (queue.Key.MadeBy, Agent). A link the keys no longer list was revoked:
 // queue.ErrTreeRevoked, so the answer is never wider than the record shows.
 func (a *API) keyMadeByAgent(id string) (bool, error) {
 	if a.cfg.Keys == nil {
@@ -513,10 +513,10 @@ func (a *API) keyMadeByAgent(id string) (bool, error) {
 		switch {
 		case !ok:
 			return true, queue.ErrTreeRevoked
+		case k.Agent != "":
+			return true, nil
 		case k.MadeBy == "":
 			return false, nil
-		case !strings.HasPrefix(k.MadeBy, "key_"):
-			return true, nil // a turn's id
 		}
 		id = k.MadeBy
 	}

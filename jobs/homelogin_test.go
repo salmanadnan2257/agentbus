@@ -12,6 +12,7 @@ import (
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 )
 
 // Control decides which login a plan turn runs on, and pins it on the
@@ -148,7 +149,7 @@ func TestPlanTurnLoginDecidedOnceByControl(t *testing.T) {
 	const agent = ids.AgentID("a_0123456789abcdef")
 	var clock atomic.Int64
 	clock.Store(time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC).UnixNano())
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), func() time.Time { return time.Unix(0, clock.Load()).UTC() }, "own_0123456789abcdef")
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), func() time.Time { return time.Unix(0, clock.Load()).UTC() }, "own_0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}

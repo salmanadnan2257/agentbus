@@ -146,11 +146,10 @@ func TestXProcHeldNoteOfARevokedKey(t *testing.T) {
 	}
 	// Turn 1's runner claimed the key's note: a call carried it (refused).
 	waitFor(t, "a call of turn 1 carried the key's note", func() bool { _, err := os.Stat(carried); return err == nil })
-	// The revoke revokes the key, and says the message it could not
-	// withdraw is held (409, naming its turn).
-	code, raw = x.do(http.MethodDelete, "/api/v0/keys/"+key.ID, nil)
-	if code != http.StatusConflict || !strings.Contains(string(raw), held.Turn) {
-		t.Fatalf("revoke the key: %d %s, want 409 naming the held message's turn %s", code, raw, held.Turn)
+	// The revoke only marks the key: the message turn 1 holds is refused at
+	// its next use.
+	if code, raw = x.do(http.MethodDelete, "/api/v0/keys/"+key.ID, nil); code != http.StatusNoContent {
+		t.Fatalf("revoke the key: %d %s, want 204", code, raw)
 	}
 	if err := os.WriteFile(stop1, []byte("go"), 0o600); err != nil {
 		t.Fatal(err)

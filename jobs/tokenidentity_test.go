@@ -7,6 +7,7 @@ import (
 
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 	"github.com/staysup/agentbus/settings"
 )
 
@@ -16,7 +17,7 @@ import (
 // carries no agent.
 func TestTurnTokenCarriesTheAgent(t *testing.T) {
 	const owner ids.OwnerID = "own_0123456789abcdef"
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, owner)
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, owner)
 	if err != nil {
 		t.Fatal(err)
 	}

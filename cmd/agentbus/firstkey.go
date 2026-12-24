@@ -53,6 +53,20 @@ const (
 // firstKeyName names the person's first key.
 const firstKeyName = "first key"
 
+// upgraded refuses a data folder from before 0.7.3: its agents have no keys.
+// A program the person runs once gives it the new shape (tools/upgrade073).
+func upgraded(home string) error {
+	path := filepath.Join(home, "jobs.db")
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	err := queue.CheckShape(path)
+	if errors.Is(err, queue.ErrNotUpgraded) {
+		return fmt.Errorf("the data folder %s is from before agentbus 0.7.3: run the upgrade program once (go run github.com/staysup/agentbus/tools/upgrade073@main %s), then start again", home, home)
+	}
+	return err
+}
+
 // firstKey makes the person's first API key when the queue has never had
 // one: the token file's value on an upgrade, else a new key written to the
 // token file. shown is the new key's value when this start made it, for up to

@@ -109,9 +109,7 @@ func (a *API) homeFiles(w http.ResponseWriter, r *http.Request, ref string) {
 	if err != nil || j.Ended == nil {
 		switch {
 		case r.Context().Err() != nil:
-			if a.revoked(r) {
-				writeError(w, http.StatusUnauthorized, "a valid bearer token is required")
-			}
+			// The caller went away; there is nothing to answer.
 		case err != nil:
 			a.internal(w)
 		default:

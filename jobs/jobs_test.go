@@ -15,6 +15,7 @@ import (
 
 	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 	"github.com/staysup/agentbus/settings"
 	"github.com/staysup/agentbus/testwait"
 )
@@ -40,7 +41,7 @@ func newServerQ(t *testing.T) (*httptest.Server, *queue.Queue) {
 // newServerQWait is newServerQ with its own bound on a take's long poll.
 func newServerQWait(t *testing.T, maxWait time.Duration) (*httptest.Server, *queue.Queue) {
 	t.Helper()
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +235,7 @@ func TestTakeLongPoll(t *testing.T) {
 	made := make(chan error, 1)
 	go func() {
 		testwait.Until(t, "the take to wait for work", func() bool { return q.Listeners() == 1 })
-		_, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Session: "s1", Prompt: "next"}, queue.Links{})
+		_, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", Session: "s1", Prompt: "next"}, queue.Links{})
 		made <- err
 	}()
 	var taken TakenWork
@@ -302,7 +303,7 @@ func TestSessionRoutes(t *testing.T) {
 // call: a hand edit on the server is in the next read. A token that is not
 // a runner's is refused, and a broken file is 503 with why.
 func TestRunnerSettings(t *testing.T) {
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +346,7 @@ func TestRunnerSettings(t *testing.T) {
 // turn on it records the version it ran under; and the history budget, so its
 // own replay keeps the person's.
 func TestRunnerSettingsVersion(t *testing.T) {
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}

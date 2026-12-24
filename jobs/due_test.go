@@ -15,6 +15,7 @@ import (
 	"github.com/staysup/agentbus/gateway"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 	"github.com/staysup/agentbus/store"
 	"github.com/staysup/agentbus/testwait"
 )
@@ -160,7 +161,7 @@ func TestDueFactsAreRecordedOnceInOrder(t *testing.T) {
 func TestDueFactsSurviveAStop(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "jobs.db")
 	open := func() *queue.Queue {
-		q, err := queue.Open(path, nil, "own_0123456789abcdef")
+		q, err := queuetest.Open(path, nil, "own_0123456789abcdef")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 	"github.com/staysup/agentbus/workspace"
 )
 
@@ -23,7 +24,7 @@ import (
 // only, each checked against its hash.
 func TestBlobPacks(t *testing.T) {
 	ctx := context.Background()
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}

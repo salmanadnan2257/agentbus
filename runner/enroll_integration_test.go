@@ -18,6 +18,7 @@ import (
 
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 	"github.com/staysup/agentbus/run"
 	"github.com/staysup/agentbus/store"
 )
@@ -78,7 +79,7 @@ func restartWorld(t *testing.T) (Config, *queue.Queue, queue.Runner) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err := queue.Open(filepath.Join(dir, "jobs.db"), time.Now, "own_0123456789abcdef")
+	q, err := queuetest.Open(filepath.Join(dir, "jobs.db"), time.Now, "own_0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}

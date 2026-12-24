@@ -10,6 +10,7 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 	"github.com/staysup/agentbus/store"
 )
 
@@ -23,7 +24,7 @@ import (
 // workspace has its copy, and a later one, after everything was applied.
 func TestChangesNotReadyUntilTheFinisherEnds(t *testing.T) {
 	const machine, folder = "con_aaaaaaaaaaaaaaaa", "fld_0123456789abcdef"
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestChangesNotReadyUntilTheFinisherEnds(t *testing.T) {
 	}
 
 	// A later turn of the same session.
-	second, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Session: ids.SessionID(first.Session), Prompt: "y"}, queue.Links{})
+	second, _, err := q.Create(queue.DefaultTeam, queue.KindTurn, "", queue.Spec{Harness: "claude", Session: ids.SessionID(first.Session), Prompt: "y"}, queue.Links{})
 	if err != nil {
 		t.Fatal(err)
 	}

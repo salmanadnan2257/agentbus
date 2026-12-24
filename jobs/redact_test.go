@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 	"github.com/staysup/agentbus/redact"
 )
 
@@ -76,7 +77,7 @@ func TestRefusedLoginRemembersNothing(t *testing.T) {
 // runningAttempt is a server, and a runner's attempt it has started.
 func runningAttempt(t *testing.T) (*Server, queue.Runner, queue.Attempt) {
 	t.Helper()
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}

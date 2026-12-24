@@ -82,8 +82,8 @@ type toolResult struct {
 	// record's tool.served only.
 	status int
 	// ran is true once at least one inner route call ran past authorization
-	// (not refused with 401), so toolServed preserves Control's completion
-	// record even if an ancestor key was revoked before toolServed appends.
+	// (not refused with 401), so toolServed always keeps Control's record of
+	// its completion.
 	ran bool
 }
 
@@ -280,12 +280,7 @@ func (a *API) toolsListed(r *http.Request, list []mcpTool) {
 
 // toolServed stores the turn's tool.served for one tool call the tool server
 // answered: the tool, whether it answered with an error, and a call tool's
-// route status. Only a turn token's calls are a turn's. Calls refused before
-// executing any route work (res.ran == false) check caller liveness so a
-// revoked turn cannot write events; once inner route work actually ran
-// (res.ran == true), Control always records its own completion audit event
-// even if an ancestor key was revoked right afterward (including when the call
-// itself revoked an ancestor key).
+// route status. Only a turn token's calls are a turn's.
 func (a *API) toolServed(r *http.Request, name string, res toolResult) {
 	g := callerOf(r)
 	if g.Turn == "" {
@@ -294,15 +289,7 @@ func (a *API) toolServed(r *http.Request, name string, res toolResult) {
 	isErr := res.IsError
 	e := event.Event{ID: newEventID(), Kind: event.ToolServed, Time: a.cfg.Now().UTC(), Session: g.Session, Turn: g.Turn,
 		ToolName: name, ToolError: &isErr, Status: res.status}
-	var err error
-	if res.ran {
-		_, _, err = a.cfg.Store.Append(e)
-	} else {
-		err = a.withLive(r, func() error {
-			_, _, err := a.cfg.Store.Append(e)
-			return err
-		})
-	}
+	_, _, err := a.cfg.Store.Append(e)
 	if err != nil && !errors.Is(err, queue.ErrTreeRevoked) && a.cfg.Logf != nil {
 		a.cfg.Logf("store.error what=%s", e.Kind)
 	}

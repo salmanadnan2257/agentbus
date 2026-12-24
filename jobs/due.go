@@ -17,6 +17,7 @@ package jobs
 // written, for whatever a stop or a failed write left.
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/settings"
 	"github.com/staysup/agentbus/store"
 )
 
@@ -95,12 +97,18 @@ func dueEvent(d queue.Due) event.Event {
 	switch d.What {
 	case queue.DueRunnerAsked, queue.DueJoinEnded, queue.DueRunnerGone, queue.DueRunnerBack, queue.DueRunnerNamed:
 		return machineEvent(d)
+	case queue.DueAgentChanged:
+		return agentChanged(d)
+	case queue.DueKeyMade:
+		return keyEvent("evt_kc_", event.KeyCreated, d.APIKey, byOf(d.Actor), time.Unix(0, d.At))
+	case queue.DueKeyRevoked:
+		return KeyRevokedEvent(d.APIKey, byOf(d.Actor), time.Unix(0, d.At))
 	}
 	if d.What == queue.DueTurnAsked || d.What == queue.DueTurnTaken {
 		j := d.Job
 		e := event.Event{ID: "evt_tq_" + j.ID, Kind: event.TurnAsked, Time: time.Unix(0, d.At).UTC(), Turn: j.Turn, JobSession: j.Session,
 			JobWorkspace: string(j.Spec.Workspace), AgentID: j.Spec.AgentID, Origin: jobOrigin(j), Message: j.Links.Message,
-			KeyID: j.Links.KeyID, KeyName: j.Links.KeyName, Policy: PolicyOf(j).Mode}
+			KeyID: j.Links.KeyID, KeyName: j.Links.KeyName, AgentKeyID: j.Spec.AgentKey, Policy: PolicyOf(j).Mode}
 		if d.What == queue.DueTurnTaken {
 			e.ID, e.Kind, e.Runner = "evt_tk_"+j.ID, event.TurnTaken, d.By
 		}
@@ -119,6 +127,41 @@ func dueEvent(d queue.Due) event.Event {
 		e.On.Reason = d.Why
 	}
 	return e
+}
+
+// agentChanged is the settings.changed of a change of a saved agent. It has no
+// settings version: the agents are not kept with the settings.
+func agentChanged(d queue.Due) event.Event {
+	e := event.Event{ID: d.ID, Kind: event.SettingsChanged, Time: time.Unix(0, d.At).UTC(), Setting: settings.SettingAgents,
+		Keys: d.Change.Keys, By: byOf(d.Change.By)}
+	if len(d.Change.Package) > 0 {
+		var from event.PackageRef
+		if json.Unmarshal(d.Change.Package, &from) == nil && from.Package != "" {
+			e.Package = &from
+		}
+	}
+	return e
+}
+
+// byOf reads who made a change, as it was kept with it. One that names nobody
+// is AgentBus's own, or the person's with no key.
+func byOf(raw json.RawMessage) *event.By {
+	var by event.By
+	if len(raw) == 0 || json.Unmarshal(raw, &by) != nil || by.Kind == "" {
+		return nil
+	}
+	return &by
+}
+
+// KeyRevokedEvent is the key.revoked of k. Its id is fixed by the key, which is
+// revoked once, so the route that revoked it and the queue's mark (RecordDue)
+// may both write it.
+func KeyRevokedEvent(k queue.Key, by *event.By, at time.Time) event.Event {
+	return keyEvent("evt_kr_", event.KeyRevoked, k, by, at)
+}
+
+func keyEvent(prefix string, kind event.Kind, k queue.Key, by *event.By, at time.Time) event.Event {
+	return event.Event{ID: prefix + k.ID, Kind: kind, Time: at.UTC(), KeyID: k.ID, KeyName: k.Name, AgentID: k.Agent, By: by}
 }
 
 // machineEvent is the event of a machine's fact d, or one with no id when

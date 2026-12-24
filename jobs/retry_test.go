@@ -11,6 +11,7 @@ import (
 	"github.com/staysup/agentbus/gateway"
 	"github.com/staysup/agentbus/ids"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 	"github.com/staysup/agentbus/store"
 )
 
@@ -38,7 +39,7 @@ func (e *retryEnv) now() time.Time {
 func newRetryEnv(t *testing.T) *retryEnv {
 	t.Helper()
 	e := &retryEnv{start: time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)}
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), e.now, retryOwner)
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), e.now, retryOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

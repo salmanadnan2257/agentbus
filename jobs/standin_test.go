@@ -14,6 +14,7 @@ import (
 	"github.com/staysup/agentbus/event"
 	"github.com/staysup/agentbus/gateway"
 	"github.com/staysup/agentbus/queue"
+	"github.com/staysup/agentbus/queue/queuetest"
 )
 
 // A turn's model calls carry its stand-in, never its turn token: an agent
@@ -42,7 +43,7 @@ func TestStandIn(t *testing.T) {
 	u, _ := url.Parse(vendor.URL)
 	g := gateway.New(u, anthropic.Adapter{}, &event.Memory{})
 	t.Cleanup(g.Close)
-	q, err := queue.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
+	q, err := queuetest.Open(filepath.Join(t.TempDir(), "jobs.db"), nil, "own_0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}

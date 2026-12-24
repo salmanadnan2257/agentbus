@@ -90,9 +90,7 @@ func (a *API) turnProcesses(w http.ResponseWriter, r *http.Request, id string) {
 	if err != nil || done.Ended == nil {
 		switch {
 		case r.Context().Err() != nil:
-			if a.revoked(r) {
-				writeError(w, http.StatusUnauthorized, "a valid bearer token is required")
-			}
+			// The caller went away; there is nothing to answer.
 		case err != nil:
 			a.internal(w)
 		default:

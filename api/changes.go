@@ -132,13 +132,9 @@ func (a *API) workspaceChanges(w http.ResponseWriter, r *http.Request, id string
 	defer cancel()
 	leave, ok := a.previews.enter(ctx, id)
 	if !ok {
-		// Timed out waiting for the gate, revoked in flight, or the client
-		// went away.
-		switch {
-		case ctx.Err() == context.DeadlineExceeded:
+		// Timed out waiting for the gate, or the client went away.
+		if ctx.Err() == context.DeadlineExceeded {
 			writeError(w, http.StatusGatewayTimeout, changesSlow)
-		case a.revoked(r):
-			writeError(w, http.StatusUnauthorized, "a valid bearer token is required")
 		}
 		return
 	}
@@ -311,10 +307,7 @@ func (a *API) runPreview(w http.ResponseWriter, r *http.Request, id string, ws i
 		_, _ = a.cfg.Queue.Cancel(queue.DefaultTeam, job.ID)
 		switch {
 		case errors.Is(r.Context().Err(), context.Canceled):
-			if a.revoked(r) {
-				writeError(w, http.StatusUnauthorized, "a valid bearer token is required")
-			}
-			// Otherwise the client went away; there is nothing to answer.
+			// The client went away; there is nothing to answer.
 		case err != nil && !errors.Is(err, context.DeadlineExceeded):
 			a.internal(w)
 		default:
